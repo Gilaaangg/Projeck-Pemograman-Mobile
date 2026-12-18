@@ -1,0 +1,117 @@
+rules_version = '2';
+
+// ═══════════════════════════════════════════════════════════
+// Firestore Security Rules — Dapur Luna
+// ═══════════════════════════════════════════════════════════
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function getUserRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && getUserRole() == 'admin';
+    }
+
+    // ─── Collection: users ───
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+
+      allow create: if isOwner(userId)
+        && request.resource.data.role == 'pelanggan'
+        && request.resource.data.keys().hasAll(['email', 'nama_lengkap', 'no_telepon', 'role']);
+
+      allow update: if isOwner(userId)
+        && request.resource.data.role == resource.data.role;
+
+      allow delete: if false;
+    }
+
+    // ─── Collection: products ───
+    match /products/{productId} {
+      allow read: if true;
+
+      allow create: if isAdmin();
+
+      // Admin atau pelanggan yang update stok saja (saat checkout)
+      allow update: if isAdmin()
+        || (isAuthenticated() && onlyUpdatingStok());
+
+      allow delete: if false;
+
+      function onlyUpdatingStok() {
+        let affected = request.resource.data.diff(resource.data).affectedKeys();
+        return affected.hasOnly(['stok', 'updated_at']);
+      }
+    }
+
+    // ─── Collection: orders ───
+    match /orders/{orderId} {
+      // Admin list semua, pelanggan list miliknya (filter user_id dilakukan di app)
+      allow list: if isAuthenticated();
+
+      // Pelanggan get pesanan miliknya, admin get semua
+      allow get: if isAuthenticated()
+        && (resource.data.user_id == request.auth.uid || isAdmin());
+
+      // Buat pesanan: user_id harus milik sendiri
+      allow create: if isAuthenticated()
+        && request.resource.data.user_id == request.auth.uid;
+
+      // Update: admin bebas, pelanggan hanya field terbatas
+      allow update: if isAdmin()
+        || (isAuthenticated()
+            && resource.data.user_id == request.auth.uid
+            && onlyUpdatingAllowedFields());
+
+      allow delete: if false;
+
+      function onlyUpdatingAllowedFields() {
+        let affected = request.resource.data.diff(resource.data).affectedKeys();
+        return affected.hasOnly([
+          'snap_url_dp', 'snap_url_lunas',
+          'midtrans_order_id_dp', 'midtrans_order_id_lunas',
+          'status_pesanan', 'status_pembayaran',
+          'dp_paid_at', 'paid_at', 'updated_at'
+        ]);
+      }
+
+      // ─── Subcollection: order_items ───
+      match /order_items/{itemId} {
+        // Admin bisa list/get semua items
+        allow list: if isAdmin();
+        allow get: if isAuthenticated()
+          && (get(/databases/$(database)/documents/orders/$(orderId)).data.user_id == request.auth.uid
+              || isAdmin());
+
+        // Pelanggan bisa buat item saat checkout (cukup login — order dibuat atomic batch)
+        // Tidak pakai get(orders) karena order belum committed saat batch dievaluasi
+        allow create: if isAuthenticated();
+
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+
+    // ─── Collection: counters ───
+    match /counters/{counterId} {
+      allow read: if isAuthenticated();
+      allow write: if isAuthenticated();
+    }
+
+    // ─── Default: deny all ───
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

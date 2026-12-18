@@ -1,0 +1,26 @@
+{
+  "name": "dapur-luna-functions",
+  "description": "Cloud Functions untuk aplikasi Dapur Luna — webhook Midtrans & auto-cancel",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.js",
+  "engines": {
+    "node": "20"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "serve": "firebase emulators:start --only functions",
+    "deploy": "firebase deploy --only functions",
+    "logs": "firebase functions:log"
+  },
+  "dependencies": {
+    "firebase-admin": "^12.0.0",
+    "firebase-functions": "^5.0.0",
+    "cors": "^2.8.5",
+    "crypto": "^1.0.1"
+  },
+  "devDependencies": {
+    "eslint": "^8.57.0"
+  }
+}
+
